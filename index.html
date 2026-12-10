@@ -97,6 +97,7 @@ details summary{padding:4px 0}
 .seg button{flex:1;border:0;background:none;color:var(--mut);font:inherit;font-weight:700;padding:10px 4px;border-radius:10px;cursor:pointer;font-size:13px}
 .seg .gv.on{background:var(--ok);color:#052e14}.seg .tk.on{background:var(--wr);color:#2a0707}
 #offl{position:fixed;top:0;left:0;right:0;z-index:200;text-align:center;background:var(--wr);color:#2a0707;font-weight:800;font-size:13px;padding:6px calc(8px + env(safe-area-inset-top,0px))}
+.by{display:inline-block;font-size:11px;padding:1px 8px;border-radius:8px;background:#262626;color:var(--mut);font-weight:600}.by.o{background:rgba(255,255,255,.14);color:var(--tx)}
 </style>
 </head>
 <body>
@@ -514,7 +515,7 @@ $('zdel').onclick=async function(){if(!editId||!confirm('حذف منطقة ال�
 
 /* ---------- المحفظة ---------- */
 var CUR='ر.س',DEFAULT_CC='966';
-var WP=[],WE=[],PL=[],PS=[],wsub='debts',wf='all',wq='',ek='gave',eperson=null;
+var WP=[],WE=[],PL=[],PS=[],wsub='shared',SE=[],SA=[],sother=null,sfrom=false,wf='all',wq='',ek='gave',eperson=null;
 var KL={gave:'أعطيته',took:'أخذت منه',repay_in:'سدّد لي',repay_out:'سددت له'};
 function money(n){return(Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2})+' '+CUR}
 function waPhone(ph){var d=String(ph||'').replace(/\D/g,'');if(d.indexOf('00')===0)d=d.slice(2);else if(d.charAt(0)==='0')d=DEFAULT_CC+d.slice(1);return d}
@@ -527,9 +528,11 @@ $('ov').onclick=function(e){if(e.target===this)closeSheet()};
 
 async function loadWallet(){
   var wb=$('wbody');if(!WP.length&&!PL.length)wb.innerHTML='<div class="empty">جارٍ التحميل…</div>';
-  var R=await Promise.all([sb.from('wallet_people').select('*').order('created_at'),sb.from('wallet_entries').select('*').order('created_at',{ascending:false}),sb.from('pools').select('*').order('created_at',{ascending:false}),sb.from('pool_shares').select('*')]);
+  var R=await Promise.all([sb.from('wallet_people').select('*').order('created_at'),sb.from('wallet_entries').select('*').order('created_at',{ascending:false}),sb.from('pools').select('*').order('created_at',{ascending:false}),sb.from('pool_shares').select('*'),sb.from('shared_entries').select('*').order('created_at',{ascending:false})]);
   if(R[0].error){wb.innerHTML='<div class="empty">'+esc(R[0].error.message)+'</div>';return}
-  WP=R[0].data||[];WE=R[1].data||[];PL=R[2].data||[];PS=R[3].data||[];
+  WP=R[0].data||[];WE=R[1].data||[];PL=R[2].data||[];PS=R[3].data||[];SE=R[4].error?[]:(R[4].data||[]);
+  var m={};SE.forEach(function(e){var o=e.a===me.id?e.b:e.a,x=m[o];if(!x)x=m[o]={id:o,name:e.a===me.id?e.b_name:e.a_name,bal:0,last:e.created_at,lastBy:e.created_by_name,cnt:0};x.bal+=(e.from_id===me.id?1:-1)*(+e.amount);x.cnt++});
+  SA=Object.keys(m).map(function(k){m[k].bal=Math.round(m[k].bal*100)/100;return m[k]});
   var today=new Date().toISOString().slice(0,10);
   WP.forEach(function(p){p.bal=0;p.last=p.created_at;p.od=false});
   WE.forEach(function(e){var p=WP.find(function(x){return x.id===e.person_id});if(!p)return;p.bal+=sgn(e);if(e.created_at>p.last)p.last=e.created_at});
@@ -540,11 +543,11 @@ function poolOf(id){return PL.find(function(x){return x.id===id})}
 function poolTotals(){var a=0,b=0;PS.forEach(function(sh){if(sh.paid)return;var pl=poolOf(sh.pool_id);if(!pl)return;if(sh.user_id===me.id&&pl.payer_id!==me.id)b+=+sh.share;else if(pl.payer_id===me.id&&sh.user_id!==me.id)a+=+sh.share});return{toMe:a,onMe:b}}
 function wallet(){
   var lme=0,lyou=0,pt=poolTotals();WP.forEach(function(p){if(p.bal>0)lme+=p.bal;else if(p.bal<0)lyou-=p.bal});
-  lme+=pt.toMe;lyou+=pt.onMe;var net=Math.round((lme-lyou)*100)/100;
+  lme+=pt.toMe;lyou+=pt.onMe;SA.forEach(function(x){if(x.bal>0)lme+=x.bal;else if(x.bal<0)lyou-=x.bal});var net=Math.round((lme-lyou)*100)/100;
   var unpaid=PS.filter(function(s){var pl=poolOf(s.pool_id);return!s.paid&&s.user_id===me.id&&pl&&pl.payer_id!==me.id}).length;
   var h='<div class="hero"><div class="sub">صافي المحفظة</div><div class="net '+(net>0?'pos':net<0?'neg':'')+'">'+(net>0?'+':'')+money(net)+'</div><div class="hr2"><div><span>لك</span><b class="pos">'+money(lme)+'</b></div><div><span>عليك</span><b class="neg">'+money(lyou)+'</b></div></div></div>';
-  h+='<div class="chips"><button class="chip'+(wsub==='debts'?' on':'')+'" data-ws="debts">📒 دفتر الديون</button><button class="chip'+(wsub==='pools'?' on':'')+'" data-ws="pools">🫙 القطط'+(unpaid?' ('+unpaid+')':'')+'</button></div>';
-  $('wbody').innerHTML=h+(wsub==='debts'?debtsView():poolsView());
+  h+='<div class="chips"><button class="chip'+(wsub==='shared'?' on':'')+'" data-ws="shared">🤝 مع المستخدمين</button><button class="chip'+(wsub==='debts'?' on':'')+'" data-ws="debts">📒 دفتر خاص</button><button class="chip'+(wsub==='pools'?' on':'')+'" data-ws="pools">🫙 القطط'+(unpaid?' ('+unpaid+')':'')+'</button></div>';
+  $('wbody').innerHTML=h+(wsub==='shared'?sharedView():wsub==='debts'?debtsView():poolsView());
 }
 function debtsView(){
   var h='<button class="btn" data-wa="new" style="margin-top:0">➕ عملية جديدة</button>';
@@ -572,22 +575,54 @@ function poolCard(pl){
   return h+'</div>';
 }
 $('wbody').onclick=async function(e){
-  var t=e.target.closest('[data-ws],[data-wf],[data-p],[data-wa],[data-pn],[data-pm],[data-pd]');if(!t)return;var d=t.dataset;
+  var t=e.target.closest('[data-ws],[data-wf],[data-p],[data-wa],[data-pn],[data-pm],[data-pd],[data-sa],[data-sn]');if(!t)return;var d=t.dataset;
   if(d.ws){wsub=d.ws;wallet()}else if(d.wf){wf=d.wf;wallet()}else if(d.p)personSheet(d.p);
-  else if(d.wa)entrySheet(null,'gave');else if(d.pn)poolSheet();
+  else if(d.wa)entrySheet(null,'gave');else if(d.sa)sharedSheet(d.sa);else if(d.sn)sharedEntrySheet(null,'gave');else if(d.pn)poolSheet();
   else if(d.pm){var s=PS.find(function(x){return x.id===d.pm}),r=await sb.from('pool_shares').update({paid:!s.paid,paid_at:s.paid?null:new Date().toISOString()}).eq('id',d.pm);if(r.error)alert('تعذّر الحفظ: '+r.error.message);loadWallet()}
   else if(d.pd&&confirm('حذف هذه القطة وكل حصصها؟')){var r2=await sb.from('pools').delete().eq('id',d.pd);if(r2.error)alert('تعذّر الحذف: '+r2.error.message);loadWallet()}
 };
 $('wbody').oninput=function(e){if(e.target.id==='wq'){wq=e.target.value;$('wlist').innerHTML=debtList()}};
 
+function sharedView(){
+  var h='<button class="btn" data-sn="new" style="margin-top:0">➕ عملية جديدة مع مستخدم</button><div class="sub" style="margin:10px 2px">حساب مشترك: تظهر العمليات لك وللطرف الآخر، ويُسجَّل من أضافها، ولا يمكن حذفها — وتُصحَّح بعملية تسديد.</div>';
+  if(!SA.length)return h+'<div class="card empty">لا توجد حسابات مشتركة بعد</div>';
+  return h+'<div class="card" style="padding:6px 14px">'+SA.map(function(x){return'<div class="prow" data-sa="'+x.id+'"><div class="av">'+esc((x.name||'?').trim().charAt(0))+'</div><div class="pi"><b>'+esc(x.name||'—')+'</b><div class="m">'+x.cnt+' عملية · آخرها '+dstr(x.last)+' · أضافها '+(x.lastBy===profile.display_name?'أنت':esc(x.lastBy||'—'))+'</div></div><div class="pb '+(x.bal>0?'pos':x.bal<0?'neg':'')+'">'+(x.bal===0?'مسدد ✔':(x.bal>0?'لك ':'عليك ')+money(Math.abs(x.bal)))+'</div></div>'}).join('')+'</div>';
+}
+function sharedSheet(oid){
+  var x=SA.find(function(v){return v.id===oid});if(!x)return closeSheet();
+  var es=SE.filter(function(e){return(e.a===me.id?e.b:e.a)===oid}),cls=x.bal>0?'pos':x.bal<0?'neg':'';
+  var h='<div class="phead"><div class="av lg2">'+esc((x.name||'?').trim().charAt(0))+'</div><div><h3 class="sh">'+esc(x.name||'—')+'</h3><div class="m">حساب مشترك — يراه الطرفان</div></div></div>';
+  h+='<div class="hero" style="margin:12px 0"><div class="net '+cls+'" style="margin:0">'+(x.bal===0?'مسدد ✔':(x.bal>0?'لك ':'عليك ')+money(Math.abs(x.bal)))+'</div></div>';
+  h+='<div class="tools"><button class="btn g" data-a="sentry" data-o="'+oid+'" data-k="gave">➕ أعطيت</button><button class="btn s" style="color:var(--wr)" data-a="sentry" data-o="'+oid+'" data-k="took">➖ أخذت</button>'+(x.bal!==0?'<button class="btn s" data-a="sset" data-o="'+oid+'">✅ تسديد</button>':'')+'</div>';
+  h+='<div class="sub" style="margin:14px 0 2px">السجل</div>'+es.map(function(e){var mine=e.from_id===me.id,lb=mine?(e.kind==='repay'?'سددت له':'أعطيته'):(e.kind==='repay'?'سدّد لي':'أخذت منه'),mineAdd=e.created_by===me.id;
+    return'<div class="row"><div><b>'+lb+'</b> <span class="m">'+dstr(e.created_at)+'</span><div class="m">'+esc(e.note||'')+(e.due_date?(e.note?' · ':'')+'يستحق '+dstr(e.due_date):'')+'</div><span class="by'+(mineAdd?'':' o')+'">أضافها: '+(mineAdd?'أنت':esc(e.created_by_name||'—'))+'</span></div><div class="d '+(mine?'pos':'neg')+'">'+(mine?'+':'−')+money(+e.amount)+'</div></div>'}).join('');
+  openSheet(h);
+}
+async function sharedEntrySheet(oid,kind){
+  ek=kind||'gave';sother=oid||null;sfrom=!!oid;var opts='',x=oid&&SA.find(function(v){return v.id===oid});
+  if(!oid){openSheet('<div class="empty">جارٍ التحميل…</div>');var r=await sb.rpc('wallet_users');if(r.error){openSheet('<div class="msg err">'+esc(r.error.message)+'</div>');return}
+    opts='<label for="suser">المستخدم</label><select id="suser"><option value="">— اختر —</option>'+(r.data||[]).map(function(u){return'<option value="'+u.id+'">'+esc(u.display_name)+'</option>'}).join('')+'</select>'}
+  openSheet('<h3 class="sh">'+(x?esc(x.name||'—'):'عملية مع مستخدم')+'</h3>'+opts+'<div class="seg" style="margin-top:12px"><button class="gv'+(ek==='gave'?' on':'')+'" data-a="kind" data-k="gave">أعطيته (لي عنده)</button><button class="tk'+(ek==='took'?' on':'')+'" data-a="kind" data-k="took">أخذت منه (علي له)</button></div><label for="eam">المبلغ ('+CUR+')</label><input id="eam" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"><label for="eno">ملاحظة (اختياري)</label><input id="eno" type="text"><label for="edu">تاريخ الاستحقاق (اختياري)</label><input id="edu" type="date"><div class="sub" style="margin-top:8px">ستظهر العملية للطرف الآخر ويُسجَّل أنك من أضافها، ولا يمكن حذفها.</div><div class="msg" id="smsg"></div><button class="btn" data-a="ssave">💾 حفظ</button>');
+}
+function ssetSheet(oid){
+  var x=SA.find(function(v){return v.id===oid});if(!x||x.bal===0)return;var toMe=x.bal>0;sother=oid;sfrom=true;
+  openSheet('<h3 class="sh">تسديد — '+esc(x.name||'—')+'</h3><div class="sub">'+(toMe?'يسدّد لك':'ستسدّد له')+' من أصل '+money(Math.abs(x.bal))+'</div><label for="sam">المبلغ</label><input id="sam" type="number" inputmode="decimal" step="0.01" value="'+Math.abs(x.bal)+'"><div class="msg" id="smsg"></div><button class="btn g" data-a="ssetsave" data-f="'+(toMe?'o':'me')+'">✅ تأكيد التسديد</button>');
+}
+async function putShared(btn,fromId,kind,amt,note,due){
+  var oid=sother||($('suser')?$('suser').value:'');if(!oid){smsg('اختر المستخدم');return}
+  btn.disabled=true;
+  var r=await sb.from('shared_entries').insert({a:me.id,b:oid,from_id:fromId==='me'?me.id:fromId==='o'?oid:(ek==='gave'?me.id:oid),kind:kind,amount:amt,note:note||null,due_date:due||null});
+  if(r.error){btn.disabled=false;smsg('تعذّر الحفظ: '+r.error.message);return}
+  vib();wsub='shared';await loadWallet();if(sfrom)sharedSheet(oid);else closeSheet();
+}
 function personSheet(pid){
   var p=WP.find(function(x){return x.id===pid});if(!p)return closeSheet();
   var es=WE.filter(function(e){return e.person_id===pid}),cls=p.bal>0?'pos':p.bal<0?'neg':'';
   var h='<div class="phead"><div class="av lg2">'+esc((p.name||'?').trim().charAt(0))+'</div><div><h3 class="sh">'+esc(p.name)+'</h3><div class="m">'+esc(p.phone||'بدون رقم')+'</div></div></div>';
   h+='<div class="hero" style="margin:12px 0"><div class="net '+cls+'" style="margin:0">'+(p.bal===0?'مسدد ✔':(p.bal>0?'لك ':'عليك ')+money(Math.abs(p.bal)))+'</div></div>';
   h+='<div class="tools"><button class="btn g" data-a="entry" data-p="'+pid+'" data-k="gave">➕ أعطيت</button><button class="btn s" style="color:var(--wr)" data-a="entry" data-p="'+pid+'" data-k="took">➖ أخذت</button>'+(p.bal!==0?'<button class="btn s" data-a="settle" data-p="'+pid+'">✅ تسديد</button>':'')+'</div>';
-  h+='<div class="tools" style="margin-top:8px">'+(p.phone?'<a class="btn s" href="tel:'+esc(p.phone)+'">📞 اتصال</a><button class="btn s" data-a="wa" data-p="'+pid+'">💬 واتساب</button>':'')+'<button class="btn s" data-a="editp" data-p="'+pid+'">✎ تعديل</button><button class="btn s" data-a="delp" data-p="'+pid+'">🗑 حذف</button></div>';
-  h+='<div class="sub" style="margin:14px 0 2px">السجل</div>'+(es.length?es.map(function(e){var v=sgn(e);return'<div class="row"><div><b>'+KL[e.kind]+'</b> <span class="m">'+dstr(e.created_at)+'</span><div class="m">'+esc(e.note||'')+(e.due_date?(e.note?' · ':'')+'يستحق '+dstr(e.due_date):'')+'</div></div><div class="d '+(v>0?'pos':'neg')+'">'+(v>0?'+':'−')+money(Math.abs(v))+'</div><button data-a="dele" data-e="'+e.id+'" data-p="'+pid+'" aria-label="حذف">✕</button></div>'}).join(''):'<div class="empty">لا توجد عمليات</div>');
+  h+='<div class="tools" style="margin-top:8px">'+(p.phone?'<a class="btn s" href="tel:'+esc(p.phone)+'">📞 اتصال</a><button class="btn s" data-a="wa" data-p="'+pid+'">💬 واتساب</button>':'')+'<button class="btn s" data-a="editp" data-p="'+pid+'">✎ تعديل</button>'+(es.length?'':'<button class="btn s" data-a="delp" data-p="'+pid+'">🗑 حذف</button>')+'</div>';
+  h+='<div class="sub" style="margin:14px 0 2px">السجل</div>'+(es.length?es.map(function(e){var v=sgn(e);return'<div class="row"><div><b>'+KL[e.kind]+'</b> <span class="m">'+dstr(e.created_at)+'</span><div class="m">'+esc(e.note||'')+(e.due_date?(e.note?' · ':'')+'يستحق '+dstr(e.due_date):'')+'</div></div><div class="d '+(v>0?'pos':'neg')+'">'+(v>0?'+':'−')+money(Math.abs(v))+'</div></div>'}).join(''):'<div class="empty">لا توجد عمليات</div>');
   openSheet(h);
 }
 function entrySheet(pid,kind){
@@ -640,7 +675,10 @@ $('sheet').onclick=async function(e){
   else if(a==='editp'){var q=WP.find(function(x){return x.id===pid}),nn=prompt('الاسم',q.name);if(nn===null)return;var np=prompt('رقم الهاتف',q.phone||'');if(np===null)return;
     var r3=await sb.from('wallet_people').update({name:nn.trim()||q.name,phone:np.trim()||null}).eq('id',pid);if(r3.error)alert('تعذّر الحفظ: '+r3.error.message);await loadWallet();personSheet(pid)}
   else if(a==='delp'){if(!confirm('حذف هذا الشخص وكل عملياته؟'))return;var r4=await sb.from('wallet_people').delete().eq('id',pid);if(r4.error)alert('تعذّر الحذف: '+r4.error.message);closeSheet();loadWallet()}
-  else if(a==='dele'){if(!confirm('حذف هذه العملية؟'))return;var r5=await sb.from('wallet_entries').delete().eq('id',t.dataset.e);if(r5.error)alert('تعذّر الحذف: '+r5.error.message);await loadWallet();personSheet(pid)}
+  else if(a==='sentry'){sharedEntrySheet(t.dataset.o,t.dataset.k)}
+  else if(a==='sset'){ssetSheet(t.dataset.o)}
+  else if(a==='ssave'){var sa=Math.round((parseFloat($('eam').value)||0)*100)/100;if(sa<=0)return smsg('أدخل مبلغاً صحيحاً');putShared(t,'',  'loan',sa,$('eno').value.trim(),$('edu').value)}
+  else if(a==='ssetsave'){var sb2=Math.round((parseFloat($('sam').value)||0)*100)/100;if(sb2<=0)return smsg('أدخل مبلغاً صحيحاً');putShared(t,t.dataset.f,'repay',sb2,'','')}
   else if(a==='allpool'){var bx=document.querySelectorAll('.pu'),all=[].every.call(bx,function(x){return x.checked});[].forEach.call(bx,function(x){x.checked=!all});poolCalc()}
   else if(a==='savepool'){var ids=[].map.call(document.querySelectorAll('.pu:checked'),function(x){return x.value}),tot=parseFloat($('ptt').value)||0;
     if(!$('ptl').value.trim())return smsg('اكتب عنوان القطة');if(tot<=0)return smsg('أدخل المبلغ');if(!ids.length)return smsg('اختر المشاركين');t.disabled=true;
