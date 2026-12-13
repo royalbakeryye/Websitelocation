@@ -98,6 +98,13 @@ details summary{padding:4px 0}
 .seg .gv.on{background:var(--ok);color:#052e14}.seg .tk.on{background:var(--wr);color:#2a0707}
 #offl{position:fixed;top:0;left:0;right:0;z-index:200;text-align:center;background:var(--wr);color:#2a0707;font-weight:800;font-size:13px;padding:6px calc(8px + env(safe-area-inset-top,0px))}
 .by{display:inline-block;font-size:11px;padding:1px 8px;border-radius:8px;background:#262626;color:var(--mut);font-weight:600}.by.o{background:rgba(255,255,255,.14);color:var(--tx)}
+.chip small{opacity:.7;font-size:11px;font-weight:600}
+#mapwrap{position:relative}
+#mapwrap.fs{position:fixed;inset:0;z-index:150;border-radius:0;background:#0a0a0a}#mapwrap.fs #map{height:100%;min-height:0}
+#mfx,#mloc{position:absolute;z-index:1000;border:0;border-radius:14px;padding:10px 14px;font:inherit;font-weight:800;font-size:14px;background:var(--pr);color:var(--on);box-shadow:0 6px 18px rgba(0,0,0,.5);cursor:pointer}
+#mfx{top:calc(12px + env(safe-area-inset-top,0px));left:12px}#mloc{bottom:calc(18px + env(safe-area-inset-bottom,0px));left:12px}
+.peer-tip{background:#1b1b1b!important;color:#f2f2f2!important;border:1px solid #444!important;font-weight:700;font-family:inherit}
+.peer-tip:before{display:none}
 </style>
 </head>
 <body>
@@ -155,8 +162,11 @@ details summary{padding:4px 0}
 </section>
 
 <section id="v5" class="hide">
+  <div class="chips" id="pchips" style="margin-bottom:10px"></div>
   <div class="card" style="padding:10px">
-    <div id="mapwrap"><div id="map"></div></div>
+    <div class="tools" style="margin-bottom:8px"><button class="btn s" id="mfs">⛶ عرض الخريطة بملء الشاشة</button></div>
+    <label class="ck" style="margin:0 0 8px"><input type="checkbox" id="live"> 📡 مشاركة موقعي المباشر (تظهر لمن فعّل الخيار نفسه)</label><div class="sub" id="liveInfo" style="margin-bottom:8px"></div>
+    <div id="mapwrap"><div id="map"></div><button id="mfx" class="hide">✕ إغلاق</button><button id="mloc" class="hide">📍 موقعي</button></div>
     <div class="sub" style="margin:8px 4px 0">🟢 احتمال عالٍ · 🟠 متوسط · 🔴 منخفض — اضغط أي نقطة على الخريطة لاختيارها</div>
   </div>
   <div class="tools" style="margin-bottom:12px"><button class="btn g" id="zn" style="margin-top:0">🧭 توجه لأقرب نقطة عمل</button><button class="btn s" id="zme" style="color:var(--pr)">📍 موقعي</button></div>
@@ -169,7 +179,7 @@ details summary{padding:4px 0}
   <div class="card hide" id="sel"><div class="sub">النقطة المختارة</div><b id="selTxt"></b><a class="btn g" id="selGo" target="_blank" rel="noopener">🧭 توجه إلى هذه النقطة</a></div>
   <div class="card hide" id="zf"><b id="zft">إضافة منطقة عمل</b>
     <label for="znm">اسم المكان</label><input id="znm" type="text" placeholder="مثال: أمام مجمع المطاعم">
-    <label for="zpr">احتمال الحصول على طلب</label><select id="zpr"><option value="3">🟢 عالٍ</option><option value="2" selected>🟠 متوسط</option><option value="1">🔴 منخفض</option></select>
+    <div id="zprs"></div>
     <label for="zno">ملاحظة (اختياري)</label><input id="zno" type="text">
     <div class="tools" style="margin-top:12px"><button class="btn" id="zsave" style="margin-top:0">💾 حفظ</button><button class="btn s hide" id="zdel">🗑 حذف</button></div></div>
   <div class="card"><div class="sub">أماكن العمل</div><div id="zlist"></div></div>
@@ -230,7 +240,7 @@ $('go').onclick=async function(){
   }
   this.disabled=false;
 };
-$('out').onclick=async function(){await sb.auth.signOut();location.reload()};
+$('out').onclick=async function(){try{if(sharing)await sb.from('live_locations').delete().eq('user_id',me.id)}catch(e){}await sb.auth.signOut();location.reload()};
 $('pwb').onclick=async function(){var pw=prompt('كلمة المرور الجديدة (٦ أحرف على الأقل)');if(!pw)return;if(pw.length<6)return alert('كلمة المرور قصيرة');var r=await sb.auth.updateUser({password:pw});alert(r.error?'تعذّر التغيير: '+r.error.message:'تم تغيير كلمة المرور ✔')};
 window.addEventListener('offline',function(){$('offl').classList.remove('hide')});window.addEventListener('online',function(){$('offl').classList.add('hide')});
 
@@ -246,6 +256,7 @@ async function boot(){
   var sup0=profile.username==='maaz';
   [['delivery','t1'],['stats','t2'],['board','t3'],['zones','t5'],['wallet','t6']].forEach(function(c){$(c[1]).classList.toggle('hide',!!HID[c[0]]&&!sup0)});
   $('t4').classList.toggle('hide',!profile.is_admin||(!!HID.admin&&!sup0));
+  initLive();
   if(HID.delivery&&!sup0){var ft=[2,3,5,6,4].find(function(i){return!$('t'+i).classList.contains('hide')});if(ft)tab(ft)}
   $('who').textContent='مرحباً '+profile.display_name+(profile.is_admin?' (مدير)':'');
   try{pending=JSON.parse(localStorage.getItem('dl_pending_'+me.id))}catch(e){pending=null}
@@ -385,13 +396,14 @@ async function loadAdmin(){
   var h='<div class="stats"><div class="stat"><span>المناديب</span><b>'+AP.length+'</b></div><div class="stat"><span>الطلبات</span><b>'+to+'</b></div><div class="stat" style="grid-column:span 2"><span>إجمالي الكيلومترات</span><b>'+tk.toFixed(1)+' كم</b></div></div>';
   h+='<div class="tools" style="margin-bottom:12px"><button class="btn s" data-act="all" style="color:var(--ok)">👁 الكل يرى الكل</button><button class="btn s" data-act="none">🚫 كلٌّ يرى نفسه فقط</button></div>';
   if(isSuper)h+='<div class="card"><div class="sub" style="margin-bottom:8px">إخفاء الأقسام عن الجميع (عداك)</div><div class="tools">'+SECS.concat([['admin','الإدارة (للمدراء)']]).map(function(c){var o=AP.filter(function(x){return x.username!=='maaz'&&(c[0]!=='admin'||x.is_admin)}),all=o.length&&o.every(function(x){return(HS[x.id]||{})[c[0]]});return'<button class="btn s" data-act="hall" data-sec="'+c[0]+'" style="color:'+(all?'var(--ok)':'var(--wr)')+'">'+(all?'👁 إظهار ':'🙈 إخفاء ')+c[1]+'</button>'}).join('')+'</div></div>';
+  if(isSuper)h+='<div class="card"><details id="dpbox"><summary style="cursor:pointer;font-weight:700">🕒 فترات اليوم</summary><div id="dpform" style="margin-top:10px"></div></details></div>';
   if(isSuper)h+='<div class="card"><details id="logbox"><summary style="cursor:pointer;font-weight:700">🕒 سجل زيارات الإحصائيات</summary><div class="tools" style="margin:10px 0"><select id="logf"><option value="">كل المناديب</option>'+AP.map(function(p){return'<option value="'+p.id+'">'+esc(p.display_name)+'</option>'}).join('')+'</select><button class="btn s" data-act="logr">↻ تحديث</button><button class="btn s" data-act="logc">🗑 مسح</button></div><div id="logl"></div></details></div>';
   h+=AP.map(function(p){var x=S[p.id]||{orders_count:0,total_km:0};
     var perm=p.is_admin?'<div class="sub">المدير يرى كل الإحصائيات تلقائياً</div>':'<div class="sub" style="margin-bottom:6px">يستطيع رؤية إحصائيات:</div>'+(AP.length>1?AP.filter(function(t){return t.id!==p.id}).map(function(t){return'<label class="ck"><input type="checkbox" data-v="'+p.id+'" data-t="'+t.id+'"'+((AC[p.id]||{})[t.id]?' checked':'')+'> '+esc(t.display_name)+'</label>'}).join(''):'');
     return'<div class="card" data-id="'+p.id+'"><div class="lbh"><span>'+esc(p.display_name)+' <span class="sub">@'+esc(p.username)+'</span> '+(p.is_admin?'<span class="badge">'+(p.username==='maaz'?'المدير الأساسي':'مدير')+'</span> ':'')+(p.active?'':'<span class="badge off">موقوف</span>')+'</span><span>'+x.orders_count+' طلب · '+x.total_km.toFixed(1)+' كم</span></div>'
     +'<div class="tools" style="margin:10px 0;flex-wrap:wrap">'+((!p.is_admin||isSuper||p.id===me.id)?'<button class="btn s" data-act="ren">✎ الاسم</button>':'')+'<button class="btn s" data-act="rec">📋 السجل</button>'+(((!p.is_admin||isSuper)&&p.id!==me.id)?'<button class="btn s" data-act="pw">🔑 كلمة المرور</button>':'')+((!p.is_admin||(isSuper&&p.username!=='maaz'))?'<button class="btn s" data-act="tg">'+(p.active?'⏸ إيقاف':'▶ تفعيل')+'</button>':'')+((isSuper&&p.username!=='maaz')?'<button class="btn s" data-act="adm" style="color:var(--pr)">'+(p.is_admin?'⬇ إزالة الإدارة':'⬆ ترقية لمدير')+'</button>':'')+'</div>'
     +'<details><summary class="sub" style="cursor:pointer">صلاحيات المشاهدة</summary><div style="margin-top:8px">'+perm+'</div></details>'+hideBox(p,isSuper)+'<div class="recs"></div></div>'}).join('');
-  a.innerHTML=h;
+  a.innerHTML=h;if(isSuper)dpForm();
 }
 function mapLinks(o){
   function ok(a,b){return typeof a==='number'&&typeof b==='number'}
@@ -423,6 +435,7 @@ async function loadRecs(card,id,reset){
 $('adm').onclick=async function(e){
   var act=e.target.dataset.act;if(!act)return;
   var card=e.target.closest('[data-id]'),id=card&&card.dataset.id,p=AP.find(function(x){return x.id===id});
+  if(act==='dpsave')return dpSave();
   if(act==='logr')return loadLog();
   if(act==='logmore')return loadLog(true);
   if(act==='logc'){if(confirm('مسح كل سجل الزيارات؟')){await sb.from('access_log').delete().not('id','is',null);loadLog()}return}
@@ -464,28 +477,58 @@ function openMap(){
   }
   $('zlink').classList.toggle('hide',!(profile&&profile.is_admin));
   setTimeout(function(){map.invalidateSize()},60);
-  startWatch();loadZones();
+  startWatch();loadPeriods();loadZones();
 }
-function stopWatch(){if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null}}
+function stopWatch(){if(sharing)return;if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null}}
 function startWatch(){if(watchId!=null||!navigator.geolocation)return;
-  watchId=navigator.geolocation.watchPosition(function(p){var first=!lastPos;lastPos={lat:p.coords.latitude,lng:p.coords.longitude,t:Date.now()};drawUser();zlist();if(first&&!zones.length&&map)map.setView([lastPos.lat,lastPos.lng],13)},function(){},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
+  watchId=navigator.geolocation.watchPosition(function(p){var first=!lastPos;lastPos={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy),t:Date.now()};drawUser();zlist();sendLive();if(first&&!zones.length&&map)map.setView([lastPos.lat,lastPos.lng],13)},function(){},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
 function drawUser(){if(!map||!lastPos)return;var ll=[lastPos.lat,lastPos.lng];if(userMk)userMk.setLatLng(ll);else userMk=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1971ff',fillOpacity:1}).addTo(map).bindTooltip('موقعك')}
+function drawZones(){
+  zl.clearLayers();
+  zones.forEach(function(z){var c=zp(z).c;
+    L.circle([z.lat,z.lng],{radius:z.radius||300,color:c,weight:2,fillColor:c,fillOpacity:.25,bubblingMouseEvents:false}).addTo(zl).on('click',function(){pick(z.lat,z.lng,z)});
+    L.circleMarker([z.lat,z.lng],{radius:7,color:'#fff',weight:2,fillColor:c,fillOpacity:1,bubblingMouseEvents:false}).addTo(zl).on('click',function(){pick(z.lat,z.lng,z)})});
+}
 async function loadZones(){
   var r=await sb.from('work_zones').select('*').order('prob',{ascending:false});
   if(r.error){zm('تعذّر تحميل أماكن العمل: '+r.error.message,'err');return}
-  zones=r.data||[];zl.clearLayers();
-  zones.forEach(function(z){var c=LV[z.prob].c;
-    L.circle([z.lat,z.lng],{radius:z.radius||300,color:c,weight:2,fillColor:c,fillOpacity:.25,bubblingMouseEvents:false}).addTo(zl).on('click',function(){pick(z.lat,z.lng,z)});
-    L.circleMarker([z.lat,z.lng],{radius:7,color:'#fff',weight:2,fillColor:c,fillOpacity:1,bubblingMouseEvents:false}).addTo(zl).on('click',function(){pick(z.lat,z.lng,z)})});
+  zones=r.data||[];drawZones();
   if(!fitted&&zones.length){fitted=true;map.fitBounds(L.latLngBounds(zones.map(function(z){return[z.lat,z.lng]})).pad(.3),{maxZoom:15})}
   zlist();
+}
+/* ---------- فترات اليوم ---------- */
+var DP=[{name:'النهار',start:'10:00',end:'18:00'},{name:'المساء والليل',start:'18:01',end:'02:00'},{name:'ما بعد منتصف الليل',start:'02:00',end:'05:30'},{name:'الصباح الباكر',start:'05:31',end:'10:00'}],vp=0,vpAuto=true;
+function tmin(t){var a=String(t||'0:0').split(':');return(+a[0]||0)*60+(+a[1]||0)}
+function inP(p,m){var a=tmin(p.start),b=tmin(p.end);return a<=b?(m>=a&&m<=b):(m>=a||m<=b)}
+function curP(){var d=new Date(),m=d.getHours()*60+d.getMinutes(),i;for(i=0;i<DP.length;i++)if(inP(DP[i],m))return i;
+  var best=0,bd=1e9;DP.forEach(function(p,j){var dd=(m-tmin(p.start)+1440)%1440;if(dd<bd){bd=dd;best=j}});return best}
+function zp(z){var a=z.probs&&z.probs.length===4?z.probs[vp]:z.prob;return LV[a]||LV[2]}
+function pcover(arr){var gaps=0,ov=0;for(var m=0;m<1440;m++){var c=0;arr.forEach(function(p){if(inP(p,m))c++});if(c===0)gaps++;if(c>1)ov++}return{gaps:gaps,ov:ov}}
+function renderPChips(){var c=$('pchips');if(!c)return;var now=curP();c.innerHTML=DP.map(function(p,i){return'<button class="chip'+(vp===i?' on':'')+'" data-vp="'+i+'">'+esc(p.name)+' <small>'+p.start+'–'+p.end+'</small>'+(now===i?' ●':'')+'</button>'}).join('')}
+function buildProbForm(){var f=$('zprs');if(!f)return;f.innerHTML='<label>احتمال الحصول على طلب حسب الفترة</label>'+DP.map(function(p,i){return'<div class="ck" style="justify-content:space-between"><span>'+esc(p.name)+' <small class="sub">'+p.start+'–'+p.end+'</small></span><select class="zp" data-i="'+i+'" style="width:auto"><option value="3">🟢 عالٍ</option><option value="2" selected>🟠 متوسط</option><option value="1">🔴 منخفض</option></select></div>'}).join('')}
+function fillProbs(z){[].forEach.call(document.querySelectorAll('.zp'),function(sel,i){sel.value=z&&z.probs&&z.probs.length===4?z.probs[i]:(z?z.prob:2)})}
+function getProbs(){var a=[].map.call(document.querySelectorAll('.zp'),function(sel){return+sel.value});while(a.length<4)a.push(2);return a}
+async function loadPeriods(){
+  try{var r=await sb.from('app_settings').select('value').eq('key','day_periods').maybeSingle();if(r.data&&Array.isArray(r.data.value)&&r.data.value.length===4)DP=r.data.value}catch(e){}
+  if(vpAuto)vp=curP();renderPChips();buildProbForm();if(map&&zones.length)drawZones();zlist();
+}
+$('pchips').onclick=function(e){var b=e.target.closest('[data-vp]');if(!b)return;vp=+b.dataset.vp;vpAuto=false;renderPChips();if(map&&zones.length)drawZones();zlist()};
+function dpForm(){var f=$('dpform');if(!f)return;f.innerHTML=DP.map(function(p,i){return'<div class="card" style="padding:10px;margin-bottom:8px"><input class="dpn" data-i="'+i+'" type="text" value="'+esc(p.name)+'" placeholder="اسم الفترة"><div class="range show" style="margin:8px 0 0"><div><label>من</label><input class="dps" data-i="'+i+'" type="time" value="'+p.start+'"></div><div><label>إلى</label><input class="dpe" data-i="'+i+'" type="time" value="'+p.end+'"></div></div></div>'}).join('')+'<div class="msg" id="dpmsg"></div><button class="btn" data-act="dpsave">💾 حفظ الفترات</button>'}
+async function dpSave(){
+  var arr=DP.map(function(p,i){return{name:(document.querySelector('.dpn[data-i="'+i+'"]').value.trim()||p.name),start:document.querySelector('.dps[data-i="'+i+'"]').value,end:document.querySelector('.dpe[data-i="'+i+'"]').value}}),m=$('dpmsg');
+  if(arr.some(function(x){return!x.start||!x.end})){m.textContent='أكمل أوقات كل الفترات';m.className='msg err';return}
+  var c=pcover(arr);if(c.gaps>0&&!confirm('توجد '+c.gaps+' دقيقة من اليوم غير مغطاة بأي فترة. المتابعة؟'))return;
+  var r=await sb.from('app_settings').upsert({key:'day_periods',value:arr,updated_at:new Date().toISOString(),updated_by:me.id});
+  if(r.error){m.textContent='تعذّر الحفظ: '+r.error.message;m.className='msg err';return}
+  DP=arr;if(vpAuto)vp=curP();renderPChips();buildProbForm();if(map&&zones.length)drawZones();zlist();
+  m.textContent='تم الحفظ ✔'+(c.ov>1?' (تنبيه: بعض الفترات تتداخل)':'');m.className='msg ok';
 }
 var MINDIST=200;
 function nearZone(lat,lng,ign){var q={lat:lat,lng:lng};return zones.find(function(z){return z.id!==ign&&hav(q,z)*1000<MINDIST})||null}
 function pick(lat,lng,z){
   selPt={lat:lat,lng:lng};
   if(selMk)selMk.setLatLng([lat,lng]);else selMk=L.circleMarker([lat,lng],{radius:10,color:'#fff',weight:3,fillColor:'#7048e8',fillOpacity:.95}).addTo(map);
-  var txt=z?z.name+' — '+LV[z.prob].t+(z.note?' · '+z.note:'')+(z.added_by_name?' · أضافها '+z.added_by_name:''):'نقطة محددة ('+lat.toFixed(4)+', '+lng.toFixed(4)+')';
+  var txt=z?z.name+' — '+zp(z).t+(z.note?' · '+z.note:'')+(z.added_by_name?' · أضافها '+z.added_by_name:''):'نقطة محددة ('+lat.toFixed(4)+', '+lng.toFixed(4)+')';
   if(lastPos)txt+=' · تبعد '+fmt(hav(lastPos,selPt));
   $('selTxt').textContent=txt;$('selGo').href=dirUrl(lat,lng);$('sel').classList.remove('hide');
   if(profile&&profile.is_admin){
@@ -493,14 +536,14 @@ function pick(lat,lng,z){
     var nb=z?null:nearZone(lat,lng,null);
     if(nb){$('zf').classList.add('hide');zm('لا يمكن إضافة هذه النقطة: يوجد مكان قريب مضاف مسبقاً «'+nb.name+'» (يبعد '+Math.round(hav(selPt,nb)*1000)+' م).','err');return}
     zm('');$('zf').classList.remove('hide');$('zft').textContent=z?'تعديل منطقة العمل':'إضافة منطقة عمل في النقطة المختارة';
-    $('znm').value=z?z.name:'';$('zpr').value=z?z.prob:2;$('zno').value=z&&z.note?z.note:'';$('zdel').classList.toggle('hide',!z);
+    $('znm').value=z?z.name:'';fillProbs(z);$('zno').value=z&&z.note?z.note:'';$('zdel').classList.toggle('hide',!z);
   }
 }
 var zlim=15;
 function zlist(){
   var L2=zones.slice();if(lastPos)L2.sort(function(a,b){return hav(lastPos,a)-hav(lastPos,b)});
   var sh=L2.slice(0,zlim);
-  $('zlist').innerHTML=sh.length?sh.map(function(z){return'<div class="row"><div><b>'+esc(z.name)+'</b>'+(z.added_by_name?' <span class="sub" style="font-size:11px">· أضافها '+esc(z.added_by_name)+'</span>':'')+'<div class="m"><span class="zb" style="background:'+LV[z.prob].c+'">'+LV[z.prob].t+'</span>'+(lastPos?' · '+fmt(hav(lastPos,z)):'')+'</div></div><div style="display:flex;gap:8px"><button class="out" data-z="'+z.id+'">🗺 عرض</button><a class="out" href="'+dirUrl(z.lat,z.lng)+'" target="_blank" rel="noopener" style="color:var(--pr)">🧭 توجه</a></div></div>'}).join('')+(L2.length>zlim?'<button class="btn s" data-zmore="1" style="width:100%;margin-top:10px">عرض المزيد ('+(L2.length-zlim)+')</button>':''):'<div class="empty">لم تُضف أماكن عمل بعد</div>';
+  $('zlist').innerHTML=sh.length?sh.map(function(z){return'<div class="row"><div><b>'+esc(z.name)+'</b>'+(z.added_by_name?' <span class="sub" style="font-size:11px">· أضافها '+esc(z.added_by_name)+'</span>':'')+'<div class="m"><span class="zb" style="background:'+zp(z).c+'">'+zp(z).t+'</span>'+(lastPos?' · '+fmt(hav(lastPos,z)):'')+'</div></div><div style="display:flex;gap:8px"><button class="out" data-z="'+z.id+'">🗺 عرض</button><a class="out" href="'+dirUrl(z.lat,z.lng)+'" target="_blank" rel="noopener" style="color:var(--pr)">🧭 توجه</a></div></div>'}).join('')+(L2.length>zlim?'<button class="btn s" data-zmore="1" style="width:100%;margin-top:10px">عرض المزيد ('+(L2.length-zlim)+')</button>':''):'<div class="empty">لم تُضف أماكن عمل بعد</div>';
 }
 $('zlist').onclick=function(e){if(e.target.dataset.zmore){zlim+=15;zlist();return}var id=e.target.dataset.z;if(!id)return;var z=zones.find(function(x){return x.id===id});if(z){map.flyTo([z.lat,z.lng],15);pick(z.lat,z.lng,z);window.scrollTo({top:0,behavior:'smooth'})}};
 $('zme').onclick=function(){if(lastPos){map.flyTo([lastPos.lat,lastPos.lng],15);return}zm('جارٍ تحديد موقعك…');pos().then(function(p){lastPos={lat:p.lat,lng:p.lng,t:Date.now()};drawUser();zm('');map.flyTo([p.lat,p.lng],15);zlist()}).catch(function(e){zm(e.code===1?'فعّل إذن الموقع للمتصفح':'تعذّر تحديد الموقع','err')})};
@@ -532,7 +575,7 @@ $('zloc').onclick=function(){var b=this;b.disabled=true;zm('جارٍ تحديد 
 $('zsave').onclick=async function(){
   var n=$('znm').value.trim();if(!selPt||!n)return zm('اختر نقطة على الخريطة واكتب اسم المكان','err');
   var nb=nearZone(selPt.lat,selPt.lng,editId);if(nb)return zm('يوجد مكان قريب مضاف مسبقاً «'+nb.name+'» ('+Math.round(hav(selPt,nb)*1000)+' م). لا يمكن إضافة نقطة جديدة بجانبه.','err');
-  var row={name:n,lat:selPt.lat,lng:selPt.lng,prob:+$('zpr').value,note:$('zno').value.trim()||null};
+  var row={name:n,lat:selPt.lat,lng:selPt.lng,prob:Math.max.apply(0,getProbs()),probs:getProbs(),note:$('zno').value.trim()||null};
   this.disabled=true;
   var r=editId?await sb.from('work_zones').update(row).eq('id',editId):await sb.from('work_zones').insert(row);
   this.disabled=false;
@@ -567,11 +610,45 @@ async function loadWallet(){
 function wallet(){
   var lme=0,lyou=0;WP.concat(SA).forEach(function(p){if(p.bal>0)lme+=p.bal;else if(p.bal<0)lyou-=p.bal});
   var net=Math.round((lme-lyou)*100)/100;
-  var h='<div class="hero"><div class="sub">صافي المحفظة</div><div class="net '+(net>0?'pos':net<0?'neg':'')+'">'+(net>0?'+':'')+money(net)+'</div><div class="hr2"><div><span>لك</span><b class="pos">'+money(lme)+'</b></div><div><span>عليك</span><b class="neg">'+money(lyou)+'</b></div></div></div>';
-  h+='<div class="chips"><button class="chip'+(wsub==='shared'?' on':'')+'" data-ws="shared">🤝 مع المستخدمين</button><button class="chip'+(wsub==='debts'?' on':'')+'" data-ws="debts">📒 دفتر خاص</button><button class="chip'+(wsub==='pools'?' on':'')+'" data-ws="pools">🫙 القطط</button></div>';
-  $('wbody').innerHTML=h+(wsub==='shared'?sharedView():wsub==='debts'?debtsView():poolsView());
+  var h=wsub==='cash'?'':'<div class="hero"><div class="sub">صافي المحفظة</div><div class="net '+(net>0?'pos':net<0?'neg':'')+'">'+(net>0?'+':'')+money(net)+'</div><div class="hr2"><div><span>لك</span><b class="pos">'+money(lme)+'</b></div><div><span>عليك</span><b class="neg">'+money(lyou)+'</b></div></div></div>';
+  h+='<div class="chips"><button class="chip'+(wsub==='shared'?' on':'')+'" data-ws="shared">🤝 مع المستخدمين</button><button class="chip'+(wsub==='debts'?' on':'')+'" data-ws="debts">📒 دفتر خاص</button><button class="chip'+(wsub==='pools'?' on':'')+'" data-ws="pools">🫙 القطط</button><button class="chip'+(wsub==='cash'?' on':'')+'" data-ws="cash">💵 النقدية</button></div>';
+  if(wsub==='cash')setTimeout(loadCash,0);
+  $('wbody').innerHTML=h+(wsub==='shared'?sharedView():wsub==='debts'?debtsView():wsub==='cash'?cashView():poolsView());
 }
 function balTxt(b){return b===0?'مسدد ✔':(b>0?'لك ':'عليك ')+money(Math.abs(b))}
+/* ---------- دفتر النقدية ---------- */
+var cper='month',CP=[],cOff=0;
+function ldate(x){x=x||new Date();return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
+function cashRange(){var n=new Date();
+  if(cper==='today')return[ldate(n),ldate(n)];
+  if(cper==='week'){var w=new Date(n.getFullYear(),n.getMonth(),n.getDate());w.setDate(w.getDate()-(w.getDay()+1)%7);return[ldate(w),ldate(n)]}
+  if(cper==='month')return[ldate(new Date(n.getFullYear(),n.getMonth(),1)),ldate(n)];
+  return[null,null]}
+function cashView(){
+  return'<div class="chips">'+[['today','اليوم'],['week','الأسبوع'],['month','الشهر'],['all','الكل']].map(function(c){return'<button class="chip'+(cper===c[0]?' on':'')+'" data-cp="'+c[0]+'">'+c[1]+'</button>'}).join('')+'</div><div id="cstats"><div class="empty">جارٍ التحميل…</div></div><div class="tools" style="margin:12px 0"><button class="btn g" data-cn="in" style="margin-top:0">➕ دخل</button><button class="btn s" data-cn="out" style="color:var(--wr)">➖ خرج</button></div><div class="card" style="padding:6px 14px"><div id="clist"></div></div>';
+}
+async function loadCash(){
+  var box=$('cstats');if(!box)return;var r=cashRange(),st=await sb.rpc('cash_stats',{p_from:r[0],p_to:r[1]});
+  if(st.error){box.innerHTML='<div class="msg err">'+esc(st.error.message)+'</div>';return}
+  var d=st.data,net=Math.round((d.inc-d.out)*100)/100,cats=d.cats||[];
+  var mxI=Math.max.apply(0,cats.filter(function(x){return x.k==='in'}).map(function(x){return x.v}).concat([0.001])),mxO=Math.max.apply(0,cats.filter(function(x){return x.k==='out'}).map(function(x){return x.v}).concat([0.001]));
+  box.innerHTML='<div class="hero"><div class="sub">صافي الفترة</div><div class="net '+(net>0?'pos':net<0?'neg':'')+'">'+(net>0?'+':'')+money(net)+'</div><div class="hr2"><div><span>الدخل</span><b class="pos">'+money(+d.inc)+'</b></div><div><span>الخرج</span><b class="neg">'+money(+d.out)+'</b></div></div></div>'
+    +(cats.length?'<div class="card"><div class="sub" style="margin-bottom:6px">حسب التصنيف</div>'+cats.map(function(x){return'<div class="bar"><span style="width:90px">'+(x.k==='in'?'⬆️ ':'⬇️ ')+esc(x.c)+'</span><div><i style="width:'+(x.v/(x.k==='in'?mxI:mxO)*100)+'%;background:'+(x.k==='in'?'var(--ok)':'var(--wr)')+'"></i></div><b style="width:78px">'+money(+x.v)+'</b></div>'}).join('')+'</div>':'');
+  await loadCashPage(true);
+}
+function cRow(e){var inn=e.kind==='in';return'<div class="row"><div><b>'+(inn?'⬆️ ':'⬇️ ')+esc(e.category||'أخرى')+'</b><div class="m">'+dstr(e.happened_on+'T12:00:00')+(e.note?' · '+esc(e.note):'')+'</div></div><div class="d '+(inn?'pos':'neg')+'">'+(inn?'+':'−')+money(+e.amount)+'</div><button data-cdel="'+e.id+'" aria-label="حذف">✕</button></div>'}
+async function loadCashPage(reset){
+  var r=cashRange();if(reset){cOff=0;CP=[]}
+  var q=sb.from('cash_entries').select('*').eq('owner_id',me.id).order('happened_on',{ascending:false}).order('created_at',{ascending:false}).range(cOff,cOff+PG-1);
+  if(r[0])q=q.gte('happened_on',r[0]);if(r[1])q=q.lte('happened_on',r[1]);
+  var res=await q,d=res.data||[];CP=CP.concat(d);cOff+=d.length;var box=$('clist');if(!box)return;
+  box.innerHTML=CP.length?CP.map(cRow).join('')+(d.length===PG?'<button class="btn s" data-cmore="1" style="width:100%;margin:10px 0 4px">عرض المزيد</button>':''):'<div class="empty">لا توجد حركات في هذه الفترة</div>';
+}
+async function delCash(id){if(!confirm('حذف هذه الحركة من دفتر النقدية؟'))return;var r=await sb.from('cash_entries').delete().eq('id',id);if(r.error)alert('تعذّر الحذف: '+r.error.message);loadCash()}
+function cashSheet(kind){
+  var cats=kind==='in'?['توصيل','بقشيش','مكافأة','أخرى']:['وقود','صيانة','طعام','اتصالات','إيجار','أخرى'];
+  openSheet('<h3 class="sh">'+(kind==='in'?'➕ دخل جديد':'➖ خرج جديد')+'</h3><label for="cam">المبلغ ('+CUR+')</label><input id="cam" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"><label for="cct">التصنيف</label><input id="cct" type="text" placeholder="اختر أو اكتب"><div class="chips" style="margin-top:8px">'+cats.map(function(c){return'<button class="chip" data-a="ccat" data-c="'+c+'">'+c+'</button>'}).join('')+'</div><label for="cno">ملاحظة (اختياري)</label><input id="cno" type="text"><label for="cdt">التاريخ</label><input id="cdt" type="date" value="'+ldate()+'"><div class="msg" id="smsg"></div><button class="btn '+(kind==='in'?'g':'')+'" data-a="csave" data-k="'+kind+'">💾 حفظ</button>');
+}
 function sharedView(){
   var h='<button class="btn" data-sn="new" style="margin-top:0">➕ عملية جديدة مع مستخدم</button><div class="sub" style="margin:10px 2px">حساب مشترك: تظهر العمليات لك وللطرف الآخر، ويُسجَّل من أضافها، ولا يمكن حذفها — وتُصحَّح بعملية تسديد. حصص القطط تُسجَّل هنا تلقائياً.</div>';
   if(!SA.length)return h+'<div class="card empty">لا توجد حسابات مشتركة بعد</div>';
@@ -602,10 +679,11 @@ function poolCard(pl){
   return h+'</div>';
 }
 $('wbody').onclick=function(e){
-  var t=e.target.closest('[data-ws],[data-wf],[data-p],[data-wa],[data-pn],[data-sa],[data-sn],[data-wmore],[data-smore],[data-pmore]');if(!t)return;var d=t.dataset;
+  var t=e.target.closest('[data-ws],[data-wf],[data-p],[data-wa],[data-pn],[data-sa],[data-sn],[data-wmore],[data-smore],[data-pmore],[data-cp],[data-cn],[data-cmore],[data-cdel]');if(!t)return;var d=t.dataset;
   if(d.ws){wsub=d.ws;wallet()}else if(d.wf){wf=d.wf;wlim=20;wallet()}else if(d.p)personSheet(d.p);
   else if(d.wa)entrySheet(null,'gave');else if(d.sa)sharedSheet(d.sa);else if(d.sn)sharedEntrySheet(null,'gave');else if(d.pn)poolSheet();
   else if(d.wmore){wlim+=20;$('wlist').innerHTML=debtList()}else if(d.smore){slim+=20;wallet()}else if(d.pmore){plim+=10;loadWallet()}
+  else if(d.cp){cper=d.cp;wallet()}else if(d.cn)cashSheet(d.cn);else if(d.cmore)loadCashPage(false);else if(d.cdel)delCash(d.cdel);
 };
 $('wbody').oninput=function(e){if(e.target.id==='wq'){wq=e.target.value;wlim=20;$('wlist').innerHTML=debtList()}};
 
@@ -713,6 +791,11 @@ $('sheet').onclick=async function(e){
   else if(a==='sset')ssetSheet(t.dataset.o);
   else if(a==='ssave'){var sa=Math.round((parseFloat($('eam').value)||0)*100)/100;if(sa<=0)return smsg('أدخل مبلغاً صحيحاً');putShared(t,'','loan',sa,$('eno').value.trim(),$('edu').value)}
   else if(a==='ssetsave'){var sb2=Math.round((parseFloat($('sam').value)||0)*100)/100;if(sb2<=0)return smsg('أدخل مبلغاً صحيحاً');putShared(t,t.dataset.f,'repay',sb2,'','')}
+  else if(a==='ccat'){$('cct').value=t.dataset.c}
+  else if(a==='csave'){var cam=Math.round((parseFloat($('cam').value)||0)*100)/100;if(cam<=0)return smsg('أدخل مبلغاً صحيحاً');t.disabled=true;
+    var cr=await sb.from('cash_entries').insert({kind:t.dataset.k,amount:cam,category:$('cct').value.trim()||null,note:$('cno').value.trim()||null,happened_on:$('cdt').value||ldate()});
+    if(cr.error){t.disabled=false;return smsg('تعذّر الحفظ: '+cr.error.message)}
+    closeSheet();vib();loadCash()}
   else if(a==='allpool'){var bx=document.querySelectorAll('.pu'),all=[].every.call(bx,function(x){return x.checked});[].forEach.call(bx,function(x){x.checked=!all});poolCalc()}
   else if(a==='savepool'){var ids=[].map.call(document.querySelectorAll('.pu:checked'),function(x){return x.value}),tot=parseFloat($('ptt').value)||0;
     if(!$('ptl').value.trim())return smsg('اكتب عنوان القطة');if(tot<=0)return smsg('أدخل المبلغ');if(!ids.length)return smsg('اختر المشاركين');t.disabled=true;
@@ -721,6 +804,43 @@ $('sheet').onclick=async function(e){
     closeSheet();vib();wsub='pools';loadWallet()}
 };
 
+/* ---------- ملء الشاشة والموقع المباشر ---------- */
+var sharing=false,liveMk={},liveTimer=null,lastSent=0;
+function mapFs(on){var w=$('mapwrap');w.classList.toggle('fs',on);document.body.style.overflow=on?'hidden':'';$('mfx').classList.toggle('hide',!on);$('mloc').classList.toggle('hide',!on);
+  if(on&&w.requestFullscreen){w.requestFullscreen().catch(function(){})}else if(!on&&document.fullscreenElement&&document.exitFullscreen){document.exitFullscreen().catch(function(){})}
+  setTimeout(function(){if(map)map.invalidateSize()},200)}
+document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&$('mapwrap').classList.contains('fs'))mapFs(false)});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('mapwrap').classList.contains('fs'))mapFs(false)});
+$('mfs').onclick=function(){if(map)mapFs(true)};$('mfx').onclick=function(){mapFs(false)};
+$('mloc').onclick=function(){if(lastPos&&map){map.flyTo([lastPos.lat,lastPos.lng],16)}else{pos().then(function(p){lastPos={lat:p.lat,lng:p.lng,acc:p.acc,t:Date.now()};drawUser();map.flyTo([p.lat,p.lng],16)}).catch(function(){})}};
+function liveKey(){return'dl_live_'+(me?me.id:'')}
+function ago2(t){var m=Math.max(0,Math.round((Date.now()-new Date(t).getTime())/60000));return m<1?'الآن':'منذ '+m+' د'}
+async function sendLive(){if(!sharing||!lastPos||!me)return;var t=Date.now();if(t-lastSent<10000)return;lastSent=t;await sb.from('live_locations').upsert({user_id:me.id,lat:lastPos.lat,lng:lastPos.lng,acc:lastPos.acc||null})}
+function clearPeers(){Object.keys(liveMk).forEach(function(k){if(map)map.removeLayer(liveMk[k])});liveMk={}}
+function drawPeers(list){
+  if(!map)return;var seen={};
+  list.forEach(function(pe){seen[pe.user_id]=1;var tip=esc(pe.name||'—')+' · '+ago2(pe.updated_at),m=liveMk[pe.user_id];
+    if(m){m.setLatLng([pe.lat,pe.lng]);m.setTooltipContent(tip)}
+    else{m=L.circleMarker([pe.lat,pe.lng],{radius:9,color:'#fff',weight:2,fillColor:'#f59f00',fillOpacity:1,bubblingMouseEvents:false}).addTo(map).bindTooltip(tip,{permanent:true,direction:'top',className:'peer-tip',offset:[0,-8]});liveMk[pe.user_id]=m}
+    m.off('click');m.on('click',function(){$('selTxt').textContent='🧍 '+(pe.name||'—')+' — موقع مباشر ('+ago2(pe.updated_at)+')'+(lastPos?' · يبعد '+fmt(hav(lastPos,pe)):'');$('selGo').href=dirUrl(pe.lat,pe.lng);$('sel').classList.remove('hide')})});
+  Object.keys(liveMk).forEach(function(k){if(!seen[k]){map.removeLayer(liveMk[k]);delete liveMk[k]}})
+}
+async function pollLive(){
+  if(!sharing)return;await sendLive();
+  if($('v5').classList.contains('hide')&&!$('mapwrap').classList.contains('fs'))return;
+  var r=await sb.rpc('live_peers');if(r.error){$('liveInfo').textContent='تعذّر جلب المواقع المباشرة: '+r.error.message;return}
+  var d=r.data||[];drawPeers(d);$('liveInfo').textContent=d.length?'🟠 '+d.length+' مندوب يشارك موقعه المباشر الآن':'لا أحد آخر يشارك موقعه المباشر الآن'}
+function startLive(){startWatch();pollLive();if(!liveTimer)liveTimer=setInterval(pollLive,12000)}
+function stopLive(){if(liveTimer){clearInterval(liveTimer);liveTimer=null}clearPeers();$('liveInfo').textContent=''}
+function initLive(){if(HID.zones&&profile.username!=='maaz')return;try{sharing=localStorage.getItem(liveKey())==='1'}catch(e){sharing=false}$('live').checked=sharing;if(sharing)startLive()}
+$('live').onchange=async function(){
+  if(this.checked){
+    if(!navigator.geolocation){this.checked=false;return alert('المتصفح لا يدعم تحديد الموقع')}
+    if(!confirm('سيظهر موقعك المباشر على الخريطة للمناديب الذين فعّلوا هذا الخيار أيضاً، ويتحدّث أثناء فتح التطبيق فقط. يمكنك إيقافه في أي وقت. المتابعة؟')){this.checked=false;return}
+    sharing=true;try{localStorage.setItem(liveKey(),'1')}catch(e){}lastSent=0;startLive();if(lastPos)sendLive();
+  }else{
+    sharing=false;try{localStorage.removeItem(liveKey())}catch(e){}stopLive();stopWatch();await sb.from('live_locations').delete().eq('user_id',me.id)}
+};
 function vib(){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 var lastLog={};
 function logVisit(sec){if(!me||!profile||profile.username==='maaz')return;var t=Date.now();if(lastLog[sec]&&t-lastLog[sec]<30000)return;lastLog[sec]=t;sb.from('access_log').insert({section:sec}).then(function(){},function(){})}
