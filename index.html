@@ -854,7 +854,7 @@ $('live').onchange=async function(){
     sharing=false;try{localStorage.removeItem(liveKey())}catch(e){}stopLive();stopWatch();await sb.from('live_locations').delete().eq('user_id',me.id)}
 };
 /* ---------- استبيان الطلبات داخل المناطق ---------- */
-var askz=true,inSince={},fbCur=null,DWELL_MIN=5,FB_COOL_MIN=30,FB_LATER_MIN=10;
+var askz=true,inSince={},fbCur=null,DWELL_MIN=0,FB_COOL_MIN=30,FB_LATER_MIN=10;
 function toast(t){var e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.add('hide')},3200)}
 async function loadZoneStats(){
   var r=await sb.rpc('zone_stats',{p_dom:new Date().getDate()});if(r.error)return;
