@@ -105,6 +105,11 @@ details summary{padding:4px 0}
 #mfx{top:calc(12px + env(safe-area-inset-top,0px));left:12px}#mloc{bottom:calc(18px + env(safe-area-inset-bottom,0px));left:12px}
 .peer-tip{background:#1b1b1b!important;color:#f2f2f2!important;border:1px solid #444!important;font-weight:700;font-family:inherit}
 .peer-tip:before{display:none}
+#fbq{position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:120;max-width:616px;margin:0 auto;background:var(--card);border:1.5px solid var(--pr);border-radius:22px;padding:14px;box-shadow:0 14px 40px rgba(0,0,0,.75)}
+#fbq .fbb{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 8px}
+#fbq .fbb button{border:0;border-radius:14px;padding:13px 4px;font:inherit;font-weight:800;font-size:14px;cursor:pointer;color:#0a0a0a}
+#fbq .fbb [data-r=fast]{background:var(--ok)}#fbq .fbb [data-r=slow]{background:#fbbf24}#fbq .fbb [data-r=none]{background:var(--wr)}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:300;background:var(--pr);color:var(--on);font-weight:800;padding:10px 18px;border-radius:99px;box-shadow:0 8px 24px rgba(0,0,0,.6)}
 </style>
 </head>
 <body>
@@ -166,6 +171,7 @@ details summary{padding:4px 0}
   <div class="card" style="padding:10px">
     <div class="tools" style="margin-bottom:8px"><button class="btn s" id="mfs">⛶ عرض الخريطة بملء الشاشة</button></div>
     <label class="ck" style="margin:0 0 8px"><input type="checkbox" id="live"> 📡 مشاركة موقعي المباشر (تظهر لمن فعّل الخيار نفسه)</label><div class="sub" id="liveInfo" style="margin-bottom:8px"></div>
+    <label class="ck" style="margin:0 0 8px"><input type="checkbox" id="askz" checked> 🔔 اسألني عن الطلبات عند وجودي داخل منطقة عمل (يُبقي GPS يعمل)</label>
     <div id="mapwrap"><div id="map"></div><button id="mfx" class="hide">✕ إغلاق</button><button id="mloc" class="hide">📍 موقعي</button></div>
     <div class="sub" style="margin:8px 4px 0">🟢 احتمال عالٍ · 🟠 متوسط · 🔴 منخفض — اضغط أي نقطة على الخريطة لاختيارها</div>
   </div>
@@ -197,6 +203,8 @@ details summary{padding:4px 0}
 </div>
 
 <div class="ov hide" id="ov"><div class="sheet" id="sheet"></div></div>
+<div id="fbq" class="hide"><div>📍 أنت الآن داخل منطقة <b id="fbz"></b></div><div class="sub" style="margin-top:2px">هل حصلت على طلب؟</div><div class="fbb"><button data-r="fast">⚡ سريع</button><button data-r="slow">🐢 بطيء</button><button data-r="none">❌ لم أحصل</button></div><div class="msg" id="fbm"></div><button class="out" id="fbl" style="width:100%">لاحقاً</button></div>
+<div id="toast" class="hide"></div>
 <div id="offl" class="hide">لا يوجد اتصال بالإنترنت</div>
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
@@ -204,7 +212,7 @@ details summary{padding:4px 0}
 (function(){
 /* ===== الإعدادات: ضع مفتاح Publishable هنا (وليس المفتاح السري) ===== */
 var SUPABASE_URL='https://gttknezegiufgjzitgxk.supabase.co';
-var SUPABASE_KEY='sb_publishable_VnhzPA8HsPxIw_TxLu-H4w_hUGmRZMJ';
+var SUPABASE_KEY='sb_publishable_VnhzPA8HsPxIw_TxLu-H4w_hUGmRZMJا';
 /* ================================================================== */
 if(/[^\x20-\x7E]/.test(SUPABASE_KEY)){document.body.innerHTML='<div style="padding:24px;font-family:sans-serif;direction:rtl;text-align:center;line-height:1.8"><h2>⚠ لم يتم وضع مفتاح Supabase</h2><p>افتح ملف index.html وضع مفتاح Publishable مكان النص العربي في السطر SUPABASE_KEY.</p></div>';return}
 var sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
@@ -256,7 +264,7 @@ async function boot(){
   var sup0=profile.username==='maaz';
   [['delivery','t1'],['stats','t2'],['board','t3'],['zones','t5'],['wallet','t6']].forEach(function(c){$(c[1]).classList.toggle('hide',!!HID[c[0]]&&!sup0)});
   $('t4').classList.toggle('hide',!profile.is_admin||(!!HID.admin&&!sup0));
-  initLive();
+  initLive();initAsk();
   if(HID.delivery&&!sup0){var ft=[2,3,5,6,4].find(function(i){return!$('t'+i).classList.contains('hide')});if(ft)tab(ft)}
   $('who').textContent='مرحباً '+profile.display_name+(profile.is_admin?' (مدير)':'');
   try{pending=JSON.parse(localStorage.getItem('dl_pending_'+me.id))}catch(e){pending=null}
@@ -479,9 +487,9 @@ function openMap(){
   setTimeout(function(){map.invalidateSize()},60);
   startWatch();loadPeriods();loadZones();
 }
-function stopWatch(){if(sharing)return;if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null}}
+function stopWatch(){if(sharing||askz)return;if(watchId!=null&&navigator.geolocation){navigator.geolocation.clearWatch(watchId);watchId=null}}
 function startWatch(){if(watchId!=null||!navigator.geolocation)return;
-  watchId=navigator.geolocation.watchPosition(function(p){var first=!lastPos;lastPos={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy),t:Date.now()};drawUser();zlist();sendLive();if(first&&!zones.length&&map)map.setView([lastPos.lat,lastPos.lng],13)},function(){},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
+  watchId=navigator.geolocation.watchPosition(function(p){var first=!lastPos;lastPos={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy),t:Date.now()};drawUser();zlist();sendLive();checkZoneAsk();if(first&&!zones.length&&map)map.setView([lastPos.lat,lastPos.lng],13)},function(){},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
 function drawUser(){if(!map||!lastPos)return;var ll=[lastPos.lat,lastPos.lng];if(userMk)userMk.setLatLng(ll);else userMk=L.circleMarker(ll,{radius:8,color:'#fff',weight:3,fillColor:'#1971ff',fillOpacity:1}).addTo(map).bindTooltip('موقعك')}
 function drawZones(){
   zl.clearLayers();
@@ -492,8 +500,8 @@ function drawZones(){
 async function loadZones(){
   var r=await sb.from('work_zones').select('*').order('prob',{ascending:false});
   if(r.error){zm('تعذّر تحميل أماكن العمل: '+r.error.message,'err');return}
-  zones=r.data||[];drawZones();
-  if(!fitted&&zones.length){fitted=true;map.fitBounds(L.latLngBounds(zones.map(function(z){return[z.lat,z.lng]})).pad(.3),{maxZoom:15})}
+  zones=r.data||[];if(map)drawZones();loadZoneStats();
+  if(map&&!fitted&&zones.length){fitted=true;map.fitBounds(L.latLngBounds(zones.map(function(z){return[z.lat,z.lng]})).pad(.3),{maxZoom:15})}
   zlist();
 }
 /* ---------- فترات اليوم ---------- */
@@ -502,7 +510,11 @@ function tmin(t){var a=String(t||'0:0').split(':');return(+a[0]||0)*60+(+a[1]||0
 function inP(p,m){var a=tmin(p.start),b=tmin(p.end);return a<=b?(m>=a&&m<=b):(m>=a||m<=b)}
 function curP(){var d=new Date(),m=d.getHours()*60+d.getMinutes(),i;for(i=0;i<DP.length;i++)if(inP(DP[i],m))return i;
   var best=0,bd=1e9;DP.forEach(function(p,j){var dd=(m-tmin(p.start)+1440)%1440;if(dd<bd){bd=dd;best=j}});return best}
-function zp(z){var a=z.probs&&z.probs.length===4?z.probs[vp]:z.prob;return LV[a]||LV[2]}
+var ZS={};
+function zst(z){var a=ZS[z.id];return a&&a[vp]?a[vp]:null}
+function zp(z){var a=z.probs&&z.probs.length===4?z.probs[vp]:z.prob,lv=LV[a]||LV[2],st=zst(z);if(!st)return lv;
+  return{c:st.pct>=65?'#12a150':st.pct>=40?'#f08c00':'#e03131',t:st.pct+'% — '+lv.t.replace('احتمال ','')}}
+function fbInfo(z){var st=zst(z);return st&&st.n?' · نسبة الحصول على طلب '+st.pct+'% من '+st.n+' إجابة (⚡'+st.fast+'% · 🐢'+st.slow+'% · ❌'+st.none+'%)':(st?' · نسبة الحصول على طلب '+st.pct+'% (تقدير مبدئي)':'')}
 function pcover(arr){var gaps=0,ov=0;for(var m=0;m<1440;m++){var c=0;arr.forEach(function(p){if(inP(p,m))c++});if(c===0)gaps++;if(c>1)ov++}return{gaps:gaps,ov:ov}}
 function renderPChips(){var c=$('pchips');if(!c)return;var now=curP();c.innerHTML=DP.map(function(p,i){return'<button class="chip'+(vp===i?' on':'')+'" data-vp="'+i+'">'+esc(p.name)+' <small>'+p.start+'–'+p.end+'</small>'+(now===i?' ●':'')+'</button>'}).join('')}
 function buildProbForm(){var f=$('zprs');if(!f)return;f.innerHTML='<label>احتمال الحصول على طلب حسب الفترة</label>'+DP.map(function(p,i){return'<div class="ck" style="justify-content:space-between"><span>'+esc(p.name)+' <small class="sub">'+p.start+'–'+p.end+'</small></span><select class="zp" data-i="'+i+'" style="width:auto"><option value="3">🟢 عالٍ</option><option value="2" selected>🟠 متوسط</option><option value="1">🔴 منخفض</option></select></div>'}).join('')}
@@ -528,7 +540,7 @@ function nearZone(lat,lng,ign){var q={lat:lat,lng:lng};return zones.find(functio
 function pick(lat,lng,z){
   selPt={lat:lat,lng:lng};
   if(selMk)selMk.setLatLng([lat,lng]);else selMk=L.circleMarker([lat,lng],{radius:10,color:'#fff',weight:3,fillColor:'#7048e8',fillOpacity:.95}).addTo(map);
-  var txt=z?z.name+' — '+zp(z).t+(z.note?' · '+z.note:'')+(z.added_by_name?' · أضافها '+z.added_by_name:''):'نقطة محددة ('+lat.toFixed(4)+', '+lng.toFixed(4)+')';
+  var txt=z?z.name+' — '+zp(z).t+fbInfo(z)+(z.note?' · '+z.note:'')+(z.added_by_name?' · أضافها '+z.added_by_name:''):'نقطة محددة ('+lat.toFixed(4)+', '+lng.toFixed(4)+')';
   if(lastPos)txt+=' · تبعد '+fmt(hav(lastPos,selPt));
   $('selTxt').textContent=txt;$('selGo').href=dirUrl(lat,lng);$('sel').classList.remove('hide');
   if(profile&&profile.is_admin){
@@ -841,6 +853,49 @@ $('live').onchange=async function(){
   }else{
     sharing=false;try{localStorage.removeItem(liveKey())}catch(e){}stopLive();stopWatch();await sb.from('live_locations').delete().eq('user_id',me.id)}
 };
+/* ---------- استبيان الطلبات داخل المناطق ---------- */
+var askz=true,inSince={},fbCur=null,DWELL_MIN=5,FB_COOL_MIN=30,FB_LATER_MIN=10;
+function toast(t){var e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(e._t);e._t=setTimeout(function(){e.classList.add('hide')},3200)}
+async function loadZoneStats(){
+  var r=await sb.rpc('zone_stats',{p_dom:new Date().getDate()});if(r.error)return;
+  ZS={};(r.data||[]).forEach(function(x){(ZS[x.zone_id]=ZS[x.zone_id]||[])[x.period_idx]={pct:+x.pct,n:+x.n,fast:x.fast_pct==null?0:+x.fast_pct,slow:x.slow_pct==null?0:+x.slow_pct,none:x.none_pct==null?0:+x.none_pct}});
+  if(map&&zones.length)drawZones();zlist();
+}
+function fbKey(id){return'dl_fbcd_'+(me?me.id:'')+'_'+id}
+function fbUntil(id){try{return+localStorage.getItem(fbKey(id))||0}catch(e){return 0}}
+function fbSetCool(id,min){try{localStorage.setItem(fbKey(id),String(Date.now()+min*60000))}catch(e){}}
+function inZone(pt){var best=null,bd=1e12;zones.forEach(function(z){var d=hav(pt,z)*1000;if(d<=(z.radius||300)&&d<bd){bd=d;best=z}});return best}
+function hideFbq(){$('fbq').classList.add('hide');fbCur=null;$('fbm').className='msg'}
+function showFbq(z){fbCur=z.id;$('fbz').textContent=z.name;$('fbm').className='msg';$('fbq').classList.remove('hide');vib()}
+function checkZoneAsk(){
+  if(!askz||!lastPos||!zones.length||!me)return;
+  var z=inZone(lastPos),now=Date.now();
+  Object.keys(inSince).forEach(function(k){if(!z||z.id!==k)delete inSince[k]});
+  if(!z){if(fbCur)hideFbq();return}
+  if(!inSince[z.id])inSince[z.id]=now;
+  if(now-inSince[z.id]<DWELL_MIN*60000||now<fbUntil(z.id)||fbCur===z.id)return;
+  showFbq(z);
+}
+$('fbq').onclick=async function(e){
+  var b=e.target.closest('[data-r]');if(!b||!fbCur)return;var z=zones.find(function(x){return x.id===fbCur});if(!z||!lastPos)return hideFbq();
+  var btns=this.querySelectorAll('button');[].forEach.call(btns,function(x){x.disabled=true});
+  var r=await sb.from('zone_feedback').insert({zone_id:z.id,result:b.dataset.r,lat:lastPos.lat,lng:lastPos.lng});
+  [].forEach.call(btns,function(x){x.disabled=false});
+  if(r.error){var m=r.error.message||'';if(m.indexOf('مؤخراً')>=0){fbSetCool(z.id,FB_COOL_MIN);hideFbq();return}
+    $('fbm').textContent='تعذّر الحفظ: '+m;$('fbm').className='msg err';return}
+  fbSetCool(z.id,FB_COOL_MIN);hideFbq();vib();toast('✔ شكراً، تم تسجيل إجابتك');loadZoneStats();
+};
+$('fbl').onclick=function(){if(fbCur)fbSetCool(fbCur,FB_LATER_MIN);hideFbq()};
+$('askz').onchange=function(){
+  askz=this.checked;try{localStorage.setItem('dl_askz_'+me.id,askz?'1':'0')}catch(e){}
+  if(askz){startWatch();if(!zones.length)loadZones()}else{hideFbq();stopWatch()}
+};
+async function initAsk(){
+  if(HID.zones&&profile.username!=='maaz')return;
+  try{askz=localStorage.getItem('dl_askz_'+me.id)!=='0'}catch(e){askz=true}
+  $('askz').checked=askz;if(!askz)return;
+  try{var pm=await navigator.permissions.query({name:'geolocation'});if(pm.state==='granted'){await loadZones();startWatch()}}catch(e){}
+}
 function vib(){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}}
 var lastLog={};
 function logVisit(sec){if(!me||!profile||profile.username==='maaz')return;var t=Date.now();if(lastLog[sec]&&t-lastLog[sec]<30000)return;lastLog[sec]=t;sb.from('access_log').insert({section:sec}).then(function(){},function(){})}
